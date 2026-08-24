@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Intervention Tracking</title>
+    
+    <!-- Office.js for native Excel integration -->
+    <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+
+    <!-- React & ReactDOM via CDN -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    
+    <!-- Babel for in-browser JSX compilation -->
+    <script crossorigin src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <style>
+        :root {
+            --dark-green: #1B4332;
+            --light-green: #2D6A4F;
+            --dark-yellow: #DAA520; 
+            --light-yellow: #F4C430;
+            --bg-color: #081C15;
+            --text-light: #D8F3DC;
+            --border-colour: #40916C;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-light);
+            margin: 0;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 100%;
+            margin: 0 auto;
+        }
+
+        h1, h2, h3 {
+            color: var(--dark-yellow);
+            margin-top: 0;
+            font-size: 1.2em;
+        }
+
+        .tabs {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            border-bottom: 2px solid var(--dark-green);
+            padding-bottom: 10px;
+            flex-wrap: wrap;
+        }
+
+        .tab-button {
+            background-color: var(--dark-green);
+            color: var(--light-yellow);
+            border: 2px solid var(--dark-yellow);
+            padding: 8px 12px;
+            font-size: 0.9em;
+            font-weight: bold;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.2s ease-in-out;
+        }
+
+        .tab-button:hover, .tab-button.active {
+            background-color: var(--dark-yellow);
+            color: var(--bg-color);
+        }
+
+        .sync-panel {
+            text-align: center;
+            padding: 40px 20px;
+            border: 2px dashed var(--dark-yellow);
+            border-radius: 10px;
+            background-color: rgba(27, 67, 50, 0.5);
+            margin-top: 20px;
+        }
+
+        .sync-btn {
+            background-color: var(--dark-yellow);
+            color: var(--bg-color);
+            padding: 12px 24px;
+            font-size: 1.1em;
+            font-weight: bold;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        .sync-btn:hover {
+            background-color: var(--light-yellow);
+        }
+
+        .search-bar {
+            width: 100%;
+            padding: 10px;
+            margin-bottom: 15px;
+            background-color: var(--dark-green);
+            color: var(--text-light);
+            border: 1px solid var(--dark-yellow);
+            border-radius: 5px;
+            font-size: 0.9em;
+            box-sizing: border-box;
+        }
+
+        .pupil-item {
+            padding: 12px;
+            margin-bottom: 8px;
+            background-color: var(--dark-green);
+            border: 1px solid var(--border-colour);
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.9em;
+        }
+
+        .pupil-item.active {
+            background-color: var(--dark-yellow);
+            color: var(--bg-color);
+        }
+
+        .checkbox-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        .checkbox-label {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 0.9em;
+            cursor: pointer;
+            padding: 6px;
+            background-color: rgba(8, 28, 21, 0.4);
+            border-radius: 5px;
+            border: 1px solid transparent;
+        }
+
+        input[type="checkbox"] {
+            accent-color: var(--dark-yellow);
+            width: 16px;
+            height: 16px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        const App = () => {
+            const tabs = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6'];
+            const [isReady, setIsReady] = useState(false);
+            const [isLoaded, setIsLoaded] = useState(false);
+            const [activeTab, setActiveTab] = useState('S1');
+            const [pupilData, setPupilData] = useState({});
+            const [dynamicInterventions, setDynamicInterventions] = useState([]);
+            const [selectedPupil, setSelectedPupil] = useState(null);
+            const [searchTerm, setSearchTerm] = useState('');
+            const [statusMsg, setStatusMsg] = useState('');
+
+            // Wait for Office.js to initialise
+            useEffect(() => {
+                Office.onReady((info) => {
+                    if (info.host === Office.HostType.Excel) {
+                        setIsReady(true);
+                    }
+                });
+            }, []);
+
+            const syncDataFromExcel = async () => {
+                setStatusMsg("Syncing with workbook...");
+                try {
+                    await Excel.run(async (context) => {
+                        const parsedData = {};
+                        let foundInterventions = [];
+
+                        for (const tab of tabs) {
+                            try {
+                                const tableName = 'Table_' + tab;
+                                const table = context.workbook.tables.getItem(tableName);
+                                
+                                const headerRange = table.getHeaderRowRange().load("values");
+                                const bodyRange = table.getDataBodyRange().load("values");
+                                await context.sync();
+
+                                const headers = headerRange.values[0];
+                                const rows = bodyRange.values;
+
+                                if (foundInterventions.length === 0) {
+                                    const lacIndex = headers.findIndex(h => typeof h === 'string' && h.trim() === 'LAC');
+                                    const totalIndex = headers.findIndex(h => typeof h === 'string' && h.includes('Total Interventions'));
+                                    
+                                    if (lacIndex !== -1 && totalIndex !== -1) {
+                                        foundInterventions = headers.slice(lacIndex, totalIndex);
+                                    }
+                                }
+
+                                const pupils = rows.map((row, rowIndex) => {
+                                    const pupil = {
+                                        id: row[headers.indexOf('SQA Number')],
+                                        surname: row[headers.indexOf('Surname')] || '',
+                                        knownAs: row[headers.indexOf('Known As')] || '',
+                                        reg: row[headers.indexOf('Reg')] || '',
+                                        simd: row[headers.indexOf('SIMD - Decile')] || '',
+                                        excelRowIndex: rowIndex, // We keep track of the exact row number for saving later!
+                                        interventions: {}
+                                    };
+
+                                    foundInterventions.forEach(intervention => {
+                                        const colIndex = headers.indexOf(intervention);
+                                        const cellValue = row[colIndex];
+                                        
+                                        if (intervention === 'LAC' || intervention.includes('Staged Intervention')) {
+                                            pupil[intervention] = cellValue || 'N/A';
+                                        } else {
+                                            const strValue = String(cellValue || '').trim().toUpperCase();
+                                            pupil.interventions[intervention] = strValue === 'YES';
+                                        }
+                                    });
+                                    return pupil;
+                                });
+                                parsedData[tab] = pupils;
+                            } catch (e) {
+                                console.log(`Table_${tab} not found.`);
+                            }
+                        }
+
+                        setDynamicInterventions(foundInterventions);
+                        setPupilData(parsedData);
+                        setIsLoaded(true);
+                        setStatusMsg("Data loaded successfully!");
+                    });
+                } catch (error) {
+                    setStatusMsg("Error loading data. Check console.");
+                    console.error(error);
+                }
+            };
+
+            const saveChangesToExcel = async () => {
+                if (!selectedPupil) return;
+                setStatusMsg("Saving to Excel...");
+                
+                try {
+                    await Excel.run(async (context) => {
+                        const tableName = 'Table_' + activeTab;
+                        const table = context.workbook.tables.getItem(tableName);
+                        const headerRange = table.getHeaderRowRange().load("values");
+                        await context.sync();
+                        
+                        const headers = headerRange.values[0];
+                        
+                        // We loop through the dynamic interventions and write them back
+                        dynamicInterventions.forEach(intervention => {
+                            const colIndex = headers.indexOf(intervention);
+                            let valToWrite = "";
+                            
+                            if (intervention === 'LAC' || intervention.includes('Staged Intervention')) {
+                                valToWrite = selectedPupil[intervention];
+                            } else {
+                                valToWrite = selectedPupil.interventions[intervention] ? "YES" : "";
+                            }
+
+                            // Write back to the exact row and column
+                            const cell = table.getDataBodyRange().getCell(selectedPupil.excelRowIndex, colIndex);
+                            cell.values = [[valToWrite]];
+                        });
+                        
+                        await context.sync();
+                        setStatusMsg(`Saved changes for ${selectedPupil.knownAs}!`);
+                    });
+                } catch (error) {
+                    setStatusMsg("Failed to save.");
+                    console.error(error);
+                }
+            };
+
+            const handleInterventionToggle = (intervention) => {
+                if (!selectedPupil) return;
+                const updatedPupil = {
+                    ...selectedPupil,
+                    interventions: {
+                        ...selectedPupil.interventions,
+                        [intervention]: !selectedPupil.interventions[intervention]
+                    }
+                };
+                setSelectedPupil(updatedPupil);
+            };
+
+            if (!isLoaded) {
+                return (
+                    <div className="container">
+                        <h1>Intervention Tracker</h1>
+                        <div className="sync-panel">
+                            {!isReady ? (
+                                <p>Waiting for Excel connection...</p>
+                            ) : (
+                                <div>
+                                    <p style={{marginBottom: '20px'}}>Ready to connect.</p>
+                                    <button className="sync-btn" onClick={syncDataFromExcel}>
+                                        Sync with Workbook
+                                    </button>
+                                    <p style={{marginTop: '15px', color: 'var(--light-yellow)'}}>{statusMsg}</p>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                );
+            }
+
+            const currentPupils = pupilData[activeTab] || [];
+            const filteredPupils = currentPupils.filter(p => {
+                const name = `${p.knownAs} ${p.surname}`.toLowerCase();
+                return name.includes(searchTerm.toLowerCase());
+            });
+
+            const lacHeader = dynamicInterventions.find(h => h === 'LAC');
+            const stagedHeader = dynamicInterventions.find(h => h.includes('Staged Intervention'));
+            const checkboxes = dynamicInterventions.filter(h => h !== lacHeader && h !== stagedHeader);
+
+            return (
+                <div className="container">
+                    <h1>Intervention Tracker</h1>
+                    <div className="tabs">
+                        {tabs.map(tab => (
+                            <button key={tab} className={`tab-button ${activeTab === tab ? 'active' : ''}`} onClick={() => { setActiveTab(tab); setSelectedPupil(null); }}>
+                                {tab}
+                            </button>
+                        ))}
+                    </div>
+
+                    {!selectedPupil ? (
+                        <div>
+                            <input 
+                                type="text" 
+                                className="search-bar" 
+                                placeholder="Search by name..."
+                                value={searchTerm}
+                                onChange={(e) => setSearchTerm(e.target.value)}
+                            />
+                            <div style={{ maxHeight: '60vh', overflowY: 'auto' }}>
+                                {filteredPupils.map(pupil => (
+                                    <div key={pupil.id} className="pupil-item" onClick={() => setSelectedPupil(pupil)}>
+                                        <strong>{pupil.surname}, {pupil.knownAs}</strong>
+                                        <div>Reg: {pupil.reg}</div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    ) : (
+                        <div>
+                            <button className="tab-button" onClick={() => setSelectedPupil(null)} style={{marginBottom: '15px'}}>
+                                ← Back to List
+                            </button>
+                            <h2>{selectedPupil.knownAs} {selectedPupil.surname}</h2>
+                            
+                            <div className="checkbox-grid">
+                                {checkboxes.map(inv => (
+                                    <label key={inv} className="checkbox-label">
+                                        <input
+                                            type="checkbox"
+                                            checked={!!selectedPupil.interventions[inv]}
+                                            onChange={() => handleInterventionToggle(inv)}
+                                        />
+                                        <span>{inv.replace(/\n/g, ' ')}</span>
+                                    </label>
+                                ))}
+                            </div>
+                            <button className="sync-btn" onClick={saveChangesToExcel} style={{width: '100%', marginTop: '20px'}}>
+                                Save Changes
+                            </button>
+                            <p style={{marginTop: '10px', textAlign: 'center', color: 'var(--light-yellow)'}}>{statusMsg}</p>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
